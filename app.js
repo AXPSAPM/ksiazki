@@ -248,7 +248,7 @@ function sheetStop() {
   <div class="stack g8"><div class="row between" style="align-items:baseline"><label for="minIn" class="eyebrow">Czas czytania</label><span class="small muted">licznik: ${fmtMin(f.counter)}</span></div>
     <div class="stepper"><button data-a="minStep" data-x="-5" aria-label="Odejmij 5 minut">−</button><div class="mid"><input id="minIn" type="number" inputmode="numeric" data-b="min" value="${esc(f.min)}"><span class="muted" style="font-size:14px">min</span></div><button data-a="minStep" data-x="5" aria-label="Dodaj 5 minut">+</button></div></div>
   <div class="stack g8"><div class="row between" style="align-items:baseline"><label for="pageIn" class="eyebrow">Strona</label><span class="small muted">ostatnio: ${pageOf(b)}</span></div>
-    <input id="pageIn" class="pagein" type="number" inputmode="numeric" data-b="page" value="${esc(f.page)}">
+    <input id="pageIn" class="pagein" type="number" inputmode="numeric" data-b="page" value="${esc(f.page)}" placeholder="${pageOf(b)}">
     <div class="chips"><button data-a="pageStep" data-x="5">+5</button><button data-a="pageStep" data-x="10">+10</button>${T ? `<button data-a="pageEnd" style="flex:2">Koniec · ${T}</button>` : ''}</div></div>
   <button class="btn acc" data-a="saveSession">Zapisz</button>
   <button class="textbtn" data-a="discard" style="color:var(--red2)">Nie zapisuj tej sesji</button>`);
@@ -457,6 +457,34 @@ function shrinkImage(blob) {
   });
 }
 
+// automatyczne okładki dla książek bez okładki (raz na książkę)
+let coversRunning = false;
+async function findCover(b) {
+  const q = 'intitle:' + b.title + (b.author ? ' inauthor:' + b.author.split(/[ ,]/).pop() : '');
+  try {
+    const j = await fetchJson('https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q=' + encodeURIComponent(q));
+    const hit = (j.items || []).map(fromGoogle).find((r) => r.cover);
+    if (hit) return hit;
+  } catch (e) { if (String(e.message) === '429') throw e; }
+  try {
+    const j = await fetchJson('https://openlibrary.org/search.json?limit=5&fields=title,author_name,number_of_pages_median,cover_i,isbn,language&title=' + encodeURIComponent(b.title) + (b.author ? '&author=' + encodeURIComponent(b.author) : ''));
+    return (j.docs || []).map(fromOL).find((r) => r.cover) || null;
+  } catch (e) { return null; }
+}
+async function autoCovers() {
+  if (coversRunning || !navigator.onLine) return; coversRunning = true;
+  try {
+    for (const b of D.books.filter((x) => !x.cover && !x.coverTried)) {
+      let r = null;
+      try { r = await findCover(b); } catch (e) { break; } // limit zapytań: spróbujemy przy następnym otwarciu
+      b.coverTried = true;
+      if (r) { b.cover = await inlineCover(r.cover); if (!b.pages && r.pages) b.pages = int(r.pages, 0); }
+      persist(); if (!ui.sheet) render();
+      await new Promise((res) => setTimeout(res, 600));
+    }
+  } finally { coversRunning = false; }
+}
+
 // ---------- akcje ----------
 const newBookForm = (past) => ({ title: '', author: '', pages: '', cover: '', isbn: '', past: !!past, rating: 0, top: false, note: '', month: '', year: String(new Date().getFullYear() - (past ? 1 : 0)) });
 function finishedFrom(f) { return f.year ? (f.month ? f.year + '-' + f.month : String(f.year)) : ''; }
@@ -507,7 +535,7 @@ const A = {
     if (t && !t.pausedAt) t.pausedAt = Date.now();
     persist();
     const m = Math.max(1, Math.round(secs / 60));
-    ui.f = { counter: m, min: String(m), page: String(pageOf(b)) }; ui.sheet = 'stop';
+    ui.f = { counter: m, min: String(m), page: '' }; ui.sheet = 'stop';
   },
   minStep: (x) => { ui.f.min = String(Math.max(1, int(ui.f.min, 0) + int(x, 0))); },
   pageStep: (x) => { const b = activeBook(); let p = int(ui.f.page, pageOf(b)) + int(x, 0); if (b.pages) p = Math.min(b.pages, p); ui.f.page = String(p); },
@@ -608,7 +636,7 @@ $('#fileImport').addEventListener('change', async (ev) => {
     if (!Array.isArray(j.books) || !Array.isArray(j.sessions)) throw new Error('To nie jest plik kopii.');
     if (!confirm('Wczytać kopię? ' + j.books.length + ' książek zastąpi dane w telefonie.')) return;
     D = { books: j.books, sessions: j.sessions, settings: Object.assign(EMPTY().settings, j.settings || {}, { timer: null }) };
-    persist(); toast('Kopia wczytana.'); ui.tab = 'czytam'; render();
+    persist(); toast('Kopia wczytana.'); ui.tab = 'czytam'; render(); autoCovers();
   } catch (e) { toast('Błąd: ' + e.message); }
 });
 
@@ -618,6 +646,7 @@ $('#fileImport').addEventListener('change', async (ev) => {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
   setInterval(tick, 1000);
+  autoCovers();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
