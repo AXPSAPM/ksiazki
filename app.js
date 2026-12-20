@@ -316,14 +316,14 @@ function sheetEdit() {
   return `<div class="full"><div class="row between" style="align-items:flex-end"><div><div class="eyebrow">Edycja</div><div class="title2">${isDone ? 'Ocena i notka.' : 'Dane książki.'}</div></div>${closeBtn}</div>
   ${bookFields(f)}
   <button class="btn sec" data-a="coverSearch">${ui.coverBusy ? 'Szukam okładek…' : 'Szukaj okładki w sieci'}</button>
-  ${ui.coverRes ? (ui.coverRes.length ? `<div class="shelf" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">${ui.coverRes.map((r, i) => `<button data-a="coverPick" data-x="${i}" aria-label="Wybierz okładkę ${i + 1}"><div class="cover" style="width:100%;aspect-ratio:2/3;padding:0;background:#222A33"><img src="${esc(r.cover)}" alt="" onerror="this.parentNode.parentNode.remove()"></div></button>`).join('')}</div>` : '<div class="empty">Nie znalazłem okładek. Zrób zdjęcie.</div>') : ''}
+  ${ui.coverRes ? (ui.coverRes.length ? `<div class="shelf" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">${ui.coverRes.map((r, i) => `<button data-a="coverPick" data-x="${i}" aria-label="Wybierz okładkę ${i + 1}"><div class="cover" style="width:100%;aspect-ratio:2/3;padding:0;background:#222A33"><img src="${esc(r.cover)}" alt="" onerror="this.parentNode.parentNode.remove()"></div></button>`).join('')}</div>` : '<div class="empty">Nie znalazłem okładek. Stuknij ramkę okładki, żeby zrobić zdjęcie lub wybrać obrazek z galerii.</div>') : ''}
   ${isDone ? rateForm(f) + yearMonth(f) : ''}
   <button class="btn acc" data-a="saveBook">Zapisz</button>
   ${isDone ? '' : `<button class="btn ghost" data-a="markDone" style="height:50px;font-size:15px">Oznacz jako przeczytaną</button>`}
   <button class="textbtn" data-a="delBook" style="color:var(--red2)">Usuń książkę</button></div>`;
 }
 function bookFields(f) {
-  return `<div class="row" style="gap:16px;align-items:stretch"><button class="photo" data-a="photo" aria-label="Zdjęcie okładki">${f.cover ? `<img src="${esc(f.cover)}" alt="">` : IC.camera + 'Zdjęcie okładki'}</button>
+  return `<div class="row" style="gap:16px;align-items:stretch"><button class="photo" data-a="photo" aria-label="Zdjęcie okładki">${f.cover ? `<img src="${esc(f.cover)}" alt="">` : IC.camera + 'Zdjęcie lub<br>z galerii'}</button>
     <div class="stack" style="flex:1;min-width:0"><input class="uline" aria-label="Tytuł" placeholder="Tytuł" data-b="title" value="${esc(f.title)}"><input class="uline" aria-label="Autor" placeholder="Autor" data-b="author" value="${esc(f.author)}"><input class="uline" aria-label="Liczba stron" placeholder="Liczba stron" type="number" inputmode="numeric" data-b="pages" value="${esc(f.pages)}"></div></div>`;
 }
 function yearMonth(f) {
