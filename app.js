@@ -648,5 +648,5 @@ $('#fileImport').addEventListener('change', async (ev) => {
   setInterval(tick, 1000);
   autoCovers();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 })();
