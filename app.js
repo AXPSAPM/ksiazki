@@ -315,6 +315,8 @@ function sheetEdit() {
   const f = ui.f, b = bookById(f.bookId), isDone = b.status === 'done';
   return `<div class="full"><div class="row between" style="align-items:flex-end"><div><div class="eyebrow">Edycja</div><div class="title2">${isDone ? 'Ocena i notka.' : 'Dane książki.'}</div></div>${closeBtn}</div>
   ${bookFields(f)}
+  <button class="btn sec" data-a="coverSearch">${ui.coverBusy ? 'Szukam okładek…' : 'Szukaj okładki w sieci'}</button>
+  ${ui.coverRes ? (ui.coverRes.length ? `<div class="shelf" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">${ui.coverRes.map((r, i) => `<button data-a="coverPick" data-x="${i}" aria-label="Wybierz okładkę ${i + 1}"><div class="cover" style="width:100%;aspect-ratio:2/3;padding:0;background:#222A33"><img src="${esc(r.cover)}" alt="" onerror="this.parentNode.parentNode.remove()"></div></button>`).join('')}</div>` : '<div class="empty">Nie znalazłem okładek. Zrób zdjęcie.</div>') : ''}
   ${isDone ? rateForm(f) + yearMonth(f) : ''}
   <button class="btn acc" data-a="saveBook">Zapisz</button>
   ${isDone ? '' : `<button class="btn ghost" data-a="markDone" style="height:50px;font-size:15px">Oznacz jako przeczytaną</button>`}
@@ -457,32 +459,43 @@ function shrinkImage(blob) {
   });
 }
 
-// automatyczne okładki dla książek bez okładki (raz na książkę)
+// automatyczne okładki dla książek bez okładki
 let coversRunning = false;
 async function findCover(b) {
-  const q = 'intitle:' + b.title + (b.author ? ' inauthor:' + b.author.split(/[ ,]/).pop() : '');
+  // zwraca {cover,...} | null (nic nie ma) ; rzuca wyjątek gdy obie usługi niedostępne
+  let errs = 0, lastErr = '';
+  const au = b.author ? b.author.split(/[ ,]+/).filter(Boolean).pop() : '';
   try {
-    const j = await fetchJson('https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q=' + encodeURIComponent(q));
-    const hit = (j.items || []).map(fromGoogle).find((r) => r.cover);
+    const j = await fetchJson('https://www.googleapis.com/books/v1/volumes?maxResults=10&printType=books&q=' + encodeURIComponent('intitle:"' + b.title + '"' + (au ? ' inauthor:' + au : '')));
+    let hit = (j.items || []).map(fromGoogle).find((r) => r.cover);
+    if (!hit) { const j2 = await fetchJson('https://www.googleapis.com/books/v1/volumes?maxResults=10&printType=books&q=' + encodeURIComponent(b.title + ' ' + (b.author || ''))); hit = (j2.items || []).map(fromGoogle).find((r) => r.cover); }
     if (hit) return hit;
-  } catch (e) { if (String(e.message) === '429') throw e; }
+  } catch (e) { errs++; lastErr = 'Google ' + e.message; }
   try {
-    const j = await fetchJson('https://openlibrary.org/search.json?limit=5&fields=title,author_name,number_of_pages_median,cover_i,isbn,language&title=' + encodeURIComponent(b.title) + (b.author ? '&author=' + encodeURIComponent(b.author) : ''));
-    return (j.docs || []).map(fromOL).find((r) => r.cover) || null;
-  } catch (e) { return null; }
+    const j = await fetchJson('https://openlibrary.org/search.json?limit=5&fields=title,author_name,number_of_pages_median,cover_i,isbn,language&title=' + encodeURIComponent(b.title) + (au ? '&author=' + encodeURIComponent(au) : ''));
+    const hit = (j.docs || []).map(fromOL).find((r) => r.cover);
+    if (hit) return hit;
+  } catch (e) { errs++; lastErr += (lastErr ? ', ' : '') + 'Open Library ' + e.message; }
+  if (errs === 2) throw new Error(lastErr);
+  return null;
 }
 async function autoCovers() {
-  if (coversRunning || !navigator.onLine) return; coversRunning = true;
+  if (coversRunning || !navigator.onLine) return;
+  const todo = D.books.filter((x) => !x.cover && !x.coverSearched);
+  if (!todo.length) return;
+  coversRunning = true; let found = 0, err = '';
+  toast('Szukam okładek: ' + todo.length + '…');
   try {
-    for (const b of D.books.filter((x) => !x.cover && !x.coverTried)) {
+    for (const b of todo) {
       let r = null;
-      try { r = await findCover(b); } catch (e) { break; } // limit zapytań: spróbujemy przy następnym otwarciu
-      b.coverTried = true;
-      if (r) { b.cover = await inlineCover(r.cover); if (!b.pages && r.pages) b.pages = int(r.pages, 0); }
+      try { r = await findCover(b); } catch (e) { err = e.message; break; }
+      b.coverSearched = true;
+      if (r) { found++; b.cover = await inlineCover(r.cover); if (!b.pages && r.pages) b.pages = int(r.pages, 0); }
       persist(); if (!ui.sheet) render();
-      await new Promise((res) => setTimeout(res, 600));
+      await new Promise((res) => setTimeout(res, 700));
     }
   } finally { coversRunning = false; }
+  toast(err ? 'Okładki: znaleziono ' + found + '. Błąd sieci (' + err + '), spróbuję przy następnym otwarciu.' : 'Okładki: znaleziono ' + found + ' z ' + todo.length + '.');
 }
 
 // ---------- akcje ----------
@@ -515,6 +528,15 @@ const A = {
     return onIsbn(isbn).then(() => false);
   },
   photo: () => { $('#fileCover').click(); return false; },
+  coverSearch: async () => {
+    const f = ui.f; ui.coverBusy = true; ui.coverRes = null; render();
+    try {
+      const au = (f.author || '').split(/[ ,]+/).filter(Boolean).pop() || '';
+      const [a, b] = await Promise.all([searchOnline(f.title + ' ' + au), searchOnline('intitle:' + f.title)]);
+      const seen = new Set(); ui.coverRes = [...a, ...b].filter((r) => r.cover && !seen.has(r.cover) && seen.add(r.cover)).slice(0, 12);
+    } finally { ui.coverBusy = false; }
+  },
+  coverPick: async (x) => { const r = ui.coverRes[+x]; ui.coverRes = null; ui.f.cover = r.cover; render(); ui.f.cover = await inlineCover(r.cover); },
   addBook: async () => {
     const f = ui.f; const title = (f.title || '').trim();
     if (!title) { toast('Wpisz tytuł.'); return false; }
@@ -578,7 +600,7 @@ const A = {
   onlyTop: () => { ui.onlyTop = !ui.onlyTop; },
   openBook: (x) => { ui.f = { bookId: x }; ui.sheet = 'book'; },
   bookTop: () => { const b = bookById(ui.f.bookId); b.top = !b.top; persist(); },
-  editBook: (x) => { const b = bookById(x); ui.f = Object.assign({ bookId: x, title: b.title, author: b.author, pages: b.pages ? String(b.pages) : '', cover: b.cover, rating: b.rating, top: b.top, note: b.note }, splitFinished(b)); ui.sheet = 'edit'; },
+  editBook: (x) => { ui.coverRes = null; const b = bookById(x); ui.f = Object.assign({ bookId: x, title: b.title, author: b.author, pages: b.pages ? String(b.pages) : '', cover: b.cover, rating: b.rating, top: b.top, note: b.note }, splitFinished(b)); ui.sheet = 'edit'; },
   saveBook: () => {
     const f = ui.f, b = bookById(f.bookId); if (!(f.title || '').trim()) { toast('Wpisz tytuł.'); return false; }
     Object.assign(b, { title: f.title.trim(), author: (f.author || '').trim(), pages: int(f.pages, 0), cover: f.cover || '' });
