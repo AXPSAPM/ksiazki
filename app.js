@@ -164,7 +164,7 @@ function dayWord(date) {
 }
 function lastTxt(b) {
   const ss = sessionsOf(b.id); if (!ss.length) return 'Jeszcze bez sesji. Stuknij Start, gdy zaczniesz czytać.';
-  const s = ss[ss.length - 1]; return dayWord(s.date) + ' · ' + fmtMin(s.minutes) + ' · str. ' + s.from + ' → ' + s.to;
+  const s = ss[ss.length - 1]; return dayWord(s.date) + ' · ' + fmtMin(s.minutes) + ' · ' + Math.max(0, s.to - s.from) + ' str · str. ' + s.from + ' → ' + s.to;
 }
 function backupNag() {
   if (!D.settings.remind || !D.books.length) return '';
